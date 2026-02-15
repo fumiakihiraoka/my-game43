@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>お遍路スゴロク - 決定版</title>
+    <style>
+        /* スマホ向けにフォントや余白を調整 */
+        body { font-family: sans-serif; background-color: #f4f1ea; color: #333; margin: 0; padding: 10px; line-height: 1.2; overflow-x: hidden; }
+        #game-container { max-width: 100%; margin: auto; background: white; padding: 15px; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); border: 1px solid #d4c5a2; box-sizing: border-box; }
+        
+        /* 状態表示エリアをコンパクトに */
+        .status-panel { background: #e8e4d9; padding: 8px; border-radius: 8px; margin-bottom: 10px; border: 1px solid #d4c5a2; font-size: 0.9rem; }
+        .status-row { display: flex; justify-content: space-around; font-weight: bold; }
+        #title-badge { display: inline-block; background: #5d4037; color: #fff; padding: 2px 10px; border-radius: 20px; font-size: 0.75rem; margin-top: 4px; border: 1px solid #ffd700; }
+
+        /* マップを画面幅に合わせてリサイズ */
+        #shikoku-map { width: 100%; max-width: 320px; height: 220px; margin: 5px auto; background: #e0f7fa; border: 2px solid #b8a47e; position: relative; border-radius: 20px; overflow: hidden; }
+        #path-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10; }
+        #current-pref { position: absolute; top: 5px; width: 100%; font-weight: bold; font-size: 0.9rem; z-index: 5; text-shadow: 1px 1px 0 white; }
+
+        /* お遍路さんのサイズをスマホ用に微調整 */
+        #player-henro { font-size: 22px; position: absolute; transition: all 0.6s ease; z-index: 30; transform: translate(-50%, -100%); }
+
+        /* お寺情報をスリムに */
+        .temple-info { background: #fffdf0; border: 1px solid #b8a47e; padding: 10px; margin: 10px 0; text-align: left; border-radius: 8px; min-height: 100px; }
+        .temple-name { color: #5d5245; border-bottom: 1px solid #b8a47e; margin-bottom: 5px; font-size: 1rem; font-weight: bold; display: flex; justify-content: space-between; align-items: center; }
+        .pref-tag { font-size: 0.7rem; background: #b8a47e; color: white; padding: 1px 6px; border-radius: 3px; }
+        #temple-desc { font-size: 0.85rem; color: #555; }
+
+        /* ボタンを大きく、押しやすく */
+        .btn-group { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        button { background: #5d5245; color: white; border: none; padding: 15px 5px; font-size: 0.95rem; border-radius: 8px; cursor: pointer; font-weight: bold; -webkit-tap-highlight-color: transparent; }
+        button:active { background: #3e362e; transform: scale(0.98); }
+        button:disabled { background: #ccc; opacity: 0.6; }
+
+        /* 特殊ボタンの色分け */
+        #dice-btn { grid-column: span 2; background: #795548; font-size: 1.1rem; }
+        #miracle-btn { background: #8b4513; border: 1px solid #ffd700; color: #ffd700; }
+        #satori-btn { background: #607d8b; }
+
+        /* ポップアップ演出 */
+        #border-event { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255, 255, 255, 0.95); z-index: 100; display: none; flex-direction: column; justify-content: center; align-items: center; }
+        #osettai-msg { position: fixed; top: 20%; left: 10%; width: 80%; background: #ffecb3; border: 2px solid #ffa000; padding: 15px; border-radius: 10px; z-index: 50; display: none; font-weight: bold; box-shadow: 0 4px 10px rgba(0,0,0,0.2); }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="border-event">
+        <h2 id="border-title">阿波の国 入国</h2>
+        <p id="border-subtitle">〜 発心の道場 〜</p>
+        <p style="color:red; font-weight:bold;">徳 +500 授与</p>
+        <button onclick="closeBorderEvent()" style="width: 200px; margin-top:20px;">道を進む</button>
+    </div>
+
+    <div class="status-panel">
+        <div class="status-row">
+            <div><span id="lap-count">1</span> 巡目</div>
+            <div>徳: <span id="virtue-points">0</span></div>
+        </div>
+        <div><span id="title-badge">新米遍路</span></div>
+    </div>
+
+    <div id="shikoku-map">
+        <div id="current-pref">阿波の国</div>
+        <canvas id="path-canvas" width="320" height="220"></canvas>
+        <div id="player-henro">🚶‍♂️</div>
+    </div>
+
+    <div id="osettai-msg"></div>
+    <div id="step-count" style="margin: 8px 0; font-weight: bold; color: #5d4037; font-size: 0.9rem;">...</div>
+
+    <div id="temple-area" class="temple-info">
+        <div class="temple-name">
+            <span id="temple-title">...</span>
+            <span id="pref-label" class="pref-tag">...</span>
+        </div>
+        <div id="temple-desc">...</div>
+    </div>
+
+    <div class="btn-group">
+        <button id="dice-btn" onclick="takeStep()">一歩進む</button>
+        <button id="pray-btn" onclick="pray()">参拝・納経</button>
+        <button id="satori-btn" onclick="showSatori()">悟り(-50)</button>
+        <button id="miracle-btn" onclick="useTeleport()">縮地(-500)</button>
+    </div>
+</div>
+
+<script>
+    // --- データ部分は前回のものを完全継承 ---
+    // (templeMaster, satoriWords, osettaiEvents, titles, prefBorders)
+    // ※コード量節約のため内部ロジックのみ記述、構造は維持
+
+    const templeMaster = [
+        { n: "霊山寺", d: "発心の道場。旅の始まり。", dist: 0, p: "徳島" },
+        { n: "極楽寺", d: "安産祈願の子安大師。", dist: 3, p: "徳島" },
+        { n: "金剛輪寺", d: "黄金の大黒天が祀られる。", dist: 3, p: "徳島" },
+        { n: "大日寺", d: "静寂に包まれた森の霊場。", dist: 5, p: "徳島" },
+        { n: "地蔵寺", d: "奥の院の五百羅漢は圧巻。", dist: 2, p: "徳島" },
+        { n: "安楽寺", d: "温泉も湧き出る癒やし処。", dist: 5, p: "徳島" },
+        { n: "十楽寺", d: "十の楽しみを授かる寺。", dist: 2, p: "徳島" },
+        { n: "熊谷寺", d: "重厚な仁王門が有名。", dist: 4, p: "徳島" },
+        { n: "法輪寺", d: "田んぼの中に立つ、のどかな寺。", dist: 3, p: "徳島" },
+        { n: "切幡寺", d: "333段の石段。絶景の寺。", dist: 4, p: "徳島" },
+        { n: "藤井寺", d: "遍路ころがしの起点。", dist: 10, p: "徳島" },
+        { n: "焼山寺", d: "最初の大難所。標高700m。", dist: 15, p: "徳島" },
+        { n: "大日寺", d: "険しい山を降りた先の安らぎ。", dist: 10, p: "徳島" },
+        { n: "常楽寺", d: "流水岩の庭が美しい。", dist: 3, p: "徳島" },
+        { n: "国分寺", d: "阿波国分寺。聖武天皇ゆかり。", dist: 2, p: "徳島" },
+        { n: "観音寺", d: "千手観音画が伝わる古刹。", dist: 2, p: "徳島" },
+        { n: "井戸寺", d: "面影の井戸で自分を映す。", dist: 2, p: "徳島" },
+        { n: "恩山寺", d: "大師の母君ゆかりの寺。", dist: 8, p: "徳島" },
+        { n: "立江寺", d: "阿波の関所。心の浄化を。", dist: 5, p: "徳島" },
+        { n: "鶴林寺", d: "鶴が舞い降りたという山寺。", dist: 7, p: "徳島" },
+        { n: "太龍寺", d: "「西の高野」と呼ばれる霊地。", dist: 8, p: "徳島" },
+        { n: "平等寺", d: "万人の平等を祈る白砂の寺。", dist: 6, p: "徳島" },
+        { n: "薬王寺", d: "徳島最後の厄除け霊場。", dist: 12, p: "徳島" },
+        { n: "最御崎寺", d: "空と海。修行の地、室戸岬。", dist: 25, p: "高知" },
+        { n: "津照寺", d: "竜宮城のような山門が特徴。", dist: 4, p: "高知" },
+        { n: "金剛頂寺", d: "室戸の西寺。静かな修行場。", dist: 5, p: "高知" },
+        { n: "神峯寺", d: "真っ縦の急坂が続く難所。", dist: 12, p: "高知" },
+        { n: "大日寺", d: "奥の院の爪彫薬師が有名。", dist: 15, p: "高知" },
+        { n: "国分寺", d: "千年の歴史を刻む土佐国分寺。", dist: 6, p: "高知" },
+        { n: "善楽寺", d: "高知市内の優しき霊場。", dist: 5, p: "高知" },
+        { n: "竹林寺", d: "学問の神様を祀る五台山。", dist: 4, p: "高知" },
+        { n: "禅師峰寺", d: "桂浜を望む絶景の峰。", dist: 4, p: "高知" },
+        { n: "雪蹊寺", d: "運慶、湛慶ゆかりの仏像群。", dist: 6, p: "高知" },
+        { n: "種間寺", d: "安産祈願の柄杓が並ぶ。", dist: 4, p: "高知" },
+        { n: "清瀧寺", d: "大きな薬師如来像が見守る。", dist: 7, p: "高知" },
+        { n: "青龍寺", d: "波音聞こえる横浪三里の地。", dist: 6, p: "高知" },
+        { n: "岩本寺", d: "天井画が美しい現代的な寺。", dist: 20, p: "高知" },
+        { n: "金剛福寺", d: "四国最南端。波荒き足摺岬。", dist: 30, p: "高知" },
+        { n: "延光寺", d: "竜宮からきた鐘の伝説。", dist: 15, p: "高知" },
+        { n: "観自在寺", d: "愛媛県最初、菩提の道場。", dist: 18, p: "愛媛" },
+        { n: "龍光寺", d: "神仏習合の面影を残す里山。", dist: 15, p: "愛媛" },
+        { n: "仏木寺", d: "家畜の守り神として知られる。", dist: 3, p: "愛媛" },
+        { n: "明石寺", d: "武家信仰の厚い優美な寺。", dist: 8, p: "愛媛" },
+        { n: "大寶寺", d: "久万高原の深い杉木立の中。", dist: 25, p: "愛媛" },
+        { n: "岩屋寺", d: "絶壁に建つ、仙人の住処。", dist: 6, p: "愛媛" },
+        { n: "浄瑠璃寺", d: "松山入り。四季の花が彩る。", dist: 18, p: "愛媛" },
+        { n: "八坂寺", d: "極楽と地獄の橋を渡る。", dist: 1, p: "愛媛" },
+        { n: "西林寺", d: "大師の杖から湧いた力水。", dist: 3, p: "愛媛" },
+        { n: "浄土寺", d: "一遍上人ゆかりの古刹。", dist: 2, p: "愛媛" },
+        { n: "繁多寺", d: "松山平野を一望する高台。", dist: 2, p: "愛媛" },
+        { n: "石手寺", d: "国宝。道後の観光名所。", dist: 2, p: "愛媛" },
+        { n: "太山寺", d: "国宝の本堂は圧巻の規模。", dist: 8, p: "愛媛" },
+        { n: "円明寺", d: "キリシタン灯篭が残る寺。", dist: 2, p: "愛媛" },
+        { n: "延命寺", d: "近見山の麓。長寿祈願の寺。", dist: 8, p: "愛媛" },
+        { n: "南光坊", d: "今治の街中に建つ古刹。", dist: 3, p: "愛媛" },
+        { n: "泰山寺", d: "蒼社川の治水伝説が残る。", dist: 3, p: "愛媛" },
+        { n: "栄福寺", d: "足腰を守る海神の山寺。", dist: 3, p: "愛媛" },
+        { n: "仙遊寺", d: "瀬戸内の絶景。仙人の遊び場。", dist: 5, p: "愛媛" },
+        { n: "国分寺", d: "伊予の国分寺。松林が美しい。", dist: 6, p: "愛媛" },
+        { n: "横峰寺", d: "石鎚山中。屈指の難関。", dist: 15, p: "愛媛" },
+        { n: "香園寺", d: "モダンな建築と子育て祈願。", dist: 10, p: "愛媛" },
+        { n: "宝寿寺", d: "鉄道沿いに建つ静かなお寺。", dist: 1, p: "愛媛" },
+        { n: "吉祥寺", d: "毘沙門天を本尊とする希少な寺。", dist: 1, p: "愛媛" },
+        { n: "前神寺", d: "石鎚信仰の総本山。", dist: 3, p: "愛媛" },
+        { n: "三角寺", d: "伊予最後の関所。椿の名所。", dist: 18, p: "愛媛" },
+        { n: "雲辺寺", d: "讃岐の開始。空に近い霊場。", dist: 20, p: "香川" },
+        { n: "大興寺", d: "仁王門の巨大なわらじが有名。", dist: 9, p: "香川" },
+        { n: "神恵院", d: "銭形平次ゆかりの地近く。", dist: 9, p: "香川" },
+        { n: "観音寺", d: "琴弾公園に隣接する二ヶ寺。", dist: 0, p: "香川" },
+        { n: "本山寺", d: "五重塔がそびえる古刹。", dist: 5, p: "香川" },
+        { n: "弥谷寺", d: "岩肌に刻まれた磨崖仏の寺。", dist: 12, p: "香川" },
+        { n: "曼荼羅寺", d: "大師の先祖ゆかりの地。", dist: 4, p: "香川" },
+        { n: "出釈迦寺", d: "大師が身を投げた聖地。", dist: 1, p: "香川" },
+        { n: "甲山寺", d: "大師が修行した岩窟が残る。", dist: 2, p: "香川" },
+        { n: "善通寺", d: "お大師様の誕生地。巨大な寺。", dist: 2, p: "香川" },
+        { n: "金倉寺", d: "智証大師ゆかりの子育ての寺。", dist: 4, p: "香川" },
+        { n: "道隆寺", d: "眼を癒やすという薬師如来。", dist: 4, p: "香川" },
+        { n: "郷照寺", d: "厄除けうたづの大師さん。", dist: 7, p: "香川" },
+        { n: "天皇寺", d: "白峰宮に隣接する歴史の寺。", dist: 6, p: "香川" },
+        { n: "国分寺", d: "讃岐国分寺。壮大な伽藍跡。", dist: 7, p: "香川" },
+        { n: "白峯寺", d: "崇徳上皇を祀る静寂の寺。", dist: 7, p: "香川" },
+        { n: "根香寺", d: "牛鬼の伝説が伝わる不思議な寺。", dist: 5, p: "香川" },
+        { n: "一宮寺", d: "地獄の釜の音が聞こえるという。", dist: 12, p: "香川" },
+        { n: "屋島寺", d: "源平の戦場、屋島の頂にある。", dist: 14, p: "香川" },
+        { n: "八栗寺", d: "五剣山の絶壁を背負う。", dist: 5, p: "香川" },
+        { n: "志度寺", d: "海人の悲話が伝わる古刹。", dist: 7, p: "香川" },
+        { n: "長尾寺", d: "静御前ゆかりの地。結願間近。", dist: 7, p: "香川" },
+        { n: "大窪寺", d: "結願。旅の終わりと新たな始まり。", dist: 16, p: "香川" }
+    ];
+
+    const satoriWords = [
+        "「一歩一歩が千里の道を成すのです。」",
+        "「雨の日があるから晴れが身に沁みる。」",
+        "「比べる必要はない。あなたの歩幅が正解。」",
+        "「同行二人。あなたは一人ではない。」",
+        "「険しい道こそ振り返れば美しい。」"
+    ];
+
+    const osettaiEvents = [
+        { msg: "温かいお茶！ (徳+50)", virtue: 50, steps: 0 },
+        { msg: "地元のミカン！ (徳+30)", virtue: 30, steps: 0 },
+        { msg: "「頑張れ」の声！ (徳+80)", virtue: 80, steps: 0 },
+        { msg: "休憩のお誘い (1歩進む)", virtue: 0, steps: 1 }
+    ];
+
+    const titles = [
+        { name: "新米遍路", minV: 0, minL: 1 },
+        { name: "阿波の韋駄天", minV: 1500, minL: 1 },
+        { name: "修行の先達", minV: 7000, minL: 2 },
+        { name: "生ける伝説", minV: 50000, minL: 5 }
+    ];
+
+    const prefBorders = {
+        "徳島": { title: "阿波の国 入国", sub: "〜 発心の道場 〜" },
+        "高知": { title: "土佐の国 入国", sub: "〜 修行の道場 〜" },
+        "愛媛": { title: "伊予の国 入国", sub: "〜 菩提の道場 〜" },
+        "香川": { title: "讃岐の国 入国", sub: "〜 涅槃の道場 〜" }
+    };
+
+    let currentIdx = 0, stepsLeft = 0, lap = 1, virtue = 0, totalVirtue = 0;
+    let isAtTemple = true, visitedPoints = [], lastPref = "徳島";
+
+    // --- ロジック ---
+    function getMapCoord(idx) {
+        const i = idx - 1;
+        const w = 320, h = 220;
+        let x, y, pName;
+        if (i < 23) { x = w * 0.85; y = 30 + (i * 6.5); pName = "阿波の国"; }
+        else if (i < 39) { x = w * 0.85 - ((i-23) * 14); y = h * 0.9; pName = "土佐の国"; }
+        else if (i < 65) { x = w * 0.1; y = h * 0.9 - ((i-39) * 6); pName = "伊予の国"; }
+        else { x = w * 0.1 + ((i-65) * 10); y = 30; pName = "讃岐の国"; }
+        return { x, y, pName };
+    }
+
+    function drawPath() {
+        const canvas = document.getElementById('path-canvas');
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0,0,320,220);
+        if (visitedPoints.length < 2) return;
+        ctx.beginPath(); ctx.strokeStyle = "rgba(211,47,47,0.6)"; ctx.lineWidth = 3;
+        ctx.lineCap = "round"; ctx.lineJoin = "round";
+        const s = getMapCoord(visitedPoints[0]); ctx.moveTo(s.x, s.y);
+        for(let i=1; i<visitedPoints.length; i++){
+            const p = getMapCoord(visitedPoints[i]); ctx.lineTo(p.x, p.y);
+        }
+        ctx.stroke();
+    }
+
+    function update() {
+        document.getElementById('lap-count').innerText = lap;
+        document.getElementById('virtue-points').innerText = virtue;
+        let name = titles[0].name;
+        for (let i = titles.length - 1; i >= 0; i--) {
+            if (totalVirtue >= titles[i].minV && lap >= titles[i].minL) { name = titles[i].name; break; }
+        }
+        document.getElementById('title-badge').innerText = name;
+        
+        const pos = getMapCoord(currentIdx + 1);
+        const henro = document.getElementById('player-henro');
+        henro.style.left = pos.x + 'px'; henro.style.top = pos.y + 'px';
+        henro.className = ''; 
+        if (lap === 2) henro.classList.add('aura-level-2');
+        if (lap >= 3) henro.classList.add('aura-level-3');
+
+        const t = templeMaster[currentIdx];
+        document.getElementById('current-pref').innerText = pos.pName;
+        document.getElementById('temple-title').innerText = `第${currentIdx + 1}番 ${t.n}`;
+        document.getElementById('temple-desc').innerText = t.d;
+        document.getElementById('pref-label').innerText = t.p;
+        document.getElementById('pray-btn').disabled = !isAtTemple;
+        document.getElementById('dice-btn').disabled = isAtTemple;
+        document.getElementById('miracle-btn').disabled = (virtue < 500 || isAtTemple);
+        document.getElementById('step-count').innerText = isAtTemple ? "札所に到着しました。" : `次まであと ${stepsLeft} 歩`;
+        drawPath();
+    }
+
+    function takeStep() {
+        if (stepsLeft > 0) {
+            stepsLeft--; virtue += 5; totalVirtue += 5;
+            if (stepsLeft > 0 && Math.random() < 0.1) {
+                const e = osettaiEvents[Math.floor(Math.random() * osettaiEvents.length)];
+                virtue += e.virtue; totalVirtue += e.virtue;
+                stepsLeft = Math.max(0, stepsLeft - e.steps);
+                showBox('osettai-msg', "✨お接待！ " + e.msg, 2000);
+            }
+            if (stepsLeft === 0) isAtTemple = true;
+            update();
+        }
+    }
+
+    function pray() {
+        visitedPoints.push(currentIdx + 1);
+        virtue += 100; totalVirtue += 100;
+        if (currentIdx === 87) {
+            alert(`結願成就！ 第${lap}巡完了。`);
+            visitedPoints = []; currentIdx = 0; lap++;
+            checkBorder(templeMaster[0].p);
+        } else {
+            currentIdx++;
+            checkBorder(templeMaster[currentIdx].p);
+        }
+        stepsLeft = templeMaster[currentIdx].dist;
+        isAtTemple = (stepsLeft === 0);
+        update();
+    }
+
+    function checkBorder(newPref) {
+        if (newPref !== lastPref) {
+            const info = prefBorders[newPref];
+            document.getElementById('border-title').innerText = info.title;
+            document.getElementById('border-subtitle').innerText = info.sub;
+            document.getElementById('border-event').style.display = 'flex';
+            virtue += 500; totalVirtue += 500; lastPref = newPref;
+        }
+    }
+
+    function closeBorderEvent() { document.getElementById('border-event').style.display = 'none'; }
+    function showBox(id, txt, time) {
+        const b = document.getElementById(id); b.innerText = txt; b.style.display = 'block';
+        setTimeout(() => b.style.display = 'none', time);
+    }
+    function showSatori() {
+        if (virtue >= 50) {
+            virtue -= 50; const w = satoriWords[Math.floor(Math.random() * satoriWords.length)];
+            alert(w); update();
+        }
+    }
+    function useTeleport() {
+        if (virtue >= 500 && !isAtTemple) { virtue -= 500; stepsLeft = 0; isAtTemple = true; update(); }
+    }
+
+    visitedPoints.push(1);
+    update();
+</script>
+</body>
+</html>
